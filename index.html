@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>I'm hungry | Customer App</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;600;700&display=swap');
+        body { 
+            font-family: 'Hind Siliguri', sans-serif; 
+            background-color: #f8f9fa; 
+            padding-bottom: 90px; 
+            -webkit-tap-highlight-color: transparent;
+            text-rendering: optimizeLegibility;
+            -webkit-font-smoothing: antialiased;
+        }
+        .tab-content { display: none; contain: content; }
+        .active-tab { display: block; }
+        .nav-active { color: #ef4444; border-top: 3px solid #ef4444; }
+        .overflow-y-auto { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+        .cart-float { animation: slideUp 0.2s ease-out; }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .msg-box { max-width: 80%; padding: 10px 15px; font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+        .msg-customer { background-color: #ef4444; color: white; align-self: flex-end; border-radius: 18px 18px 2px 18px; }
+        .msg-rider { background-color: #ffffff; color: #1f2937; align-self: flex-start; border-radius: 18px 18px 18px 2px; border: 1px solid #e5e7eb; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .cat-active { background-color: #ef4444 !important; color: white !important; }
+        .addr-active { border: 2px solid #ef4444; background-color: #fef2f2; }
+        #tracking-map, #picker-map { height: 100%; width: 100%; z-index: 1; background: #eee; }
+        .tip-btn-active { background-color: #ef4444 !important; color: white !important; border-color: #ef4444 !important; }
+        
+        /* Chat Voice Pulse Animation */
+        .chat-voice-active { color: #ef4444 !important; transform: scale(1.2); transition: 0.2s; animation: pulse-red 1s infinite; }
+        @keyframes pulse-red { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body onclick="unlockAudio()">
+
+    <!-- Notification Sounds -->
+    <audio id="notif-sound" src="https://raw.githubusercontent.com/shashitp/Notification-Sounds/master/notification_sounds/ding.mp3" preload="auto"></audio>
+    <audio id="chat-notif-sound" src="https://raw.githubusercontent.com/shashitp/Notification-Sounds/master/notification_sounds/chat_sound.mp3" preload="auto"></audio>
+
+    <!-- Auth Screen -->
+    <div id="auth-screen" class="fixed inset-0 min-h-screen flex items-center justify-center p-6 bg-red-600 z-[100]">
+        <div class="bg-white p-8 rounded-[2.5rem] shadow-2xl w-full max-md text-center">
+            <h2 class="text-4xl font-black text-red-600 mb-2 italic">খিদে লাগছে</h2>
+            <div id="login-form">
+                <input type="number" id="login-phone" placeholder="ফোন নম্বর" class="w-full p-4 mb-4 bg-gray-100 rounded-2xl outline-none text-center font-bold text-lg">
+                <button onclick="loginUser()" class="w-full bg-red-600 text-white py-4 rounded-2xl font-bold text-xl shadow-lg active:scale-95 transition-transform">লগইন</button>
+                <p class="mt-6 text-center text-gray-500">নতুন? <a href="#" onclick="toggleAuth(false)" class="text-red-600 font-bold underline">সাইন আপ</a></p>
+            </div>
+            <div id="signup-form" class="hidden space-y-3">
+                <input type="text" id="reg-name" placeholder="আপনার নাম" class="w-full p-4 bg-gray-100 rounded-2xl font-bold outline-none text-center">
+                <input type="number" id="reg-phone" placeholder="ফোন নম্বর" class="w-full p-4 bg-gray-100 rounded-2xl font-bold outline-none text-center">
+                <p class="text-xs text-gray-400">সাইন আপ করার পর আপনার ঠিকানা সেট করুন</p>
+                <button onclick="registerUser()" class="w-full bg-red-600 text-white py-4 rounded-2xl font-bold text-xl shadow-lg">অ্যাকাউন্ট খুলুন</button>
+                <p class="mt-4 text-center"><a href="#" onclick="toggleAuth(true)" class="text-gray-400 font-bold">লগইন এ ফিরে যান</a></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- App Content -->
+    <div id="app-content" class="hidden">
+        <header class="bg-white p-4 sticky top-0 z-20 shadow-sm flex justify-between items-center border-b">
+            <div class="flex items-center gap-3" onclick="openAddressSelector()">
+                <div class="bg-red-600 p-2 rounded-xl text-white">
+                    <i class="fas fa-map-marker-alt"></i>
+                </div>
+                <div class="flex-1 overflow-hidden">
+                    <p class="text-[10px] text-red-500 uppercase font-black">DELIVERY TO <i class="fas fa-chevron-down ml-1"></i></p>
+                    <h1 id="user-address-header" class="text-xs font-bold truncate max-w-[150px] text-gray-700 italic">ঠিকানা নির্বাচন করুন...</h1>
+                </div>
+            </div>
+            <button onclick="openCart()" class="relative p-3 bg-red-50 rounded-2xl">
+                <i class="fas fa-shopping-basket text-red-600 text-xl"></i>
+                <span id="cart-badge" class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded-full border-2 border-white hidden">0</span>
+            </button>
+        </header>
+
+        <!-- Home Tab -->
+        <section id="tab-home" class="tab-content active-tab p-4">
+            <div id="time-status-banner" class="mb-4 text-center p-2 rounded-xl font-bold text-[10px] uppercase"></div>
+            <div class="relative mb-6">
+                <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                <input type="text" id="search-input" oninput="debouncedFilter()" placeholder="রেস্টুরেন্ট খুঁজুন..." class="w-full p-4 pl-12 bg-white rounded-2xl shadow-sm border border-gray-100 outline-none font-bold text-sm">
+            </div>
+            <div class="flex gap-3 overflow-x-auto no-scrollbar mb-6 pb-2">
+                <button onclick="filterCategory('সব')" class="cat-btn cat-active whitespace-nowrap px-6 py-2 bg-white rounded-full text-xs font-black shadow-sm border">সব</button>
+                <button onclick="filterCategory('Biryani')" class="cat-btn whitespace-nowrap px-6 py-2 bg-white rounded-full text-xs font-black shadow-sm border">Biryani</button>
+                <button onclick="filterCategory('Fast food')" class="cat-btn whitespace-nowrap px-6 py-2 bg-white rounded-full text-xs font-black shadow-sm border">Fast food</button>
+            </div>
+            <h2 class="text-xl font-black mb-4 text-gray-800 flex items-center gap-2"><i class="fas fa-store text-red-600"></i> রেস্টুরেন্ট সমূহ</h2>
+            <div id="restaurant-list" class="space-y-4"></div>
+        </section>
+
+        <!-- Orders Tab -->
+        <section id="tab-orders" class="tab-content p-4">
+            <h2 class="text-2xl font-black mb-4">My order</h2>
+            <div id="my-orders-list" class="space-y-4"></div>
+        </section>
+
+        <!-- Profile Tab -->
+        <section id="tab-profile" class="tab-content p-4 text-center">
+            <div class="bg-white p-6 rounded-[2.5rem] shadow-sm border mb-6">
+                <div class="w-16 h-16 bg-red-600 rounded-full flex items-center justify-center mx-auto mb-3 text-white text-2xl"><i class="fas fa-user"></i></div>
+                <h3 id="prof-name" class="font-black text-xl text-gray-800">-</h3>
+                <p id="prof-phone" class="text-red-500 font-bold text-sm mb-4">-</p>
+                
+                <button onclick="playNotifSound()" class="mb-4 text-[10px] bg-gray-100 px-3 py-1 rounded-full text-gray-400 font-bold"><i class="fas fa-volume-up mr-1"></i> সাউন্ড টেস্ট করুন</button>
+
+                <div class="border-t pt-4 text-left">
+                    <div class="flex justify-between items-center mb-3">
+                        <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">আমার ঠিকানাগুলো</p>
+                        <button onclick="openAddressPicker()" class="text-red-600 text-xs font-bold">+ নতুন ঠিকানা</button>
+                    </div>
+                    <div id="address-list" class="space-y-2"></div>
+                </div>
+            </div>
+            <div class="space-y-3">
+                <button onclick="refreshApp()" class="w-full bg-gray-100 text-gray-600 py-4 rounded-2xl font-black flex items-center justify-center gap-2">
+                    <i class="fas fa-sync-alt"></i> রিফ্রেশ অ্যাপ
+                </button>
+                <button onclick="logout()" class="w-full bg-red-50 text-red-600 py-4 rounded-2xl font-black">লগআউট</button>
+            </div>
+        </section>
+
+        <!-- Menu View -->
+        <div id="menu-view" class="fixed inset-0 bg-white z-40 hidden overflow-y-auto">
+            <div class="p-4 flex items-center gap-4 border-b sticky top-0 bg-white z-10">
+                <button onclick="closeMenu()"><i class="fas fa-chevron-left text-xl text-red-600"></i></button>
+                <h2 id="menu-res-name" class="text-lg font-black text-gray-800 italic">মেনু</h2>
+            </div>
+            <div id="menu-items-list" class="p-4 space-y-4 pb-32"></div>
+            <div id="floating-cart" class="fixed bottom-24 left-4 right-4 bg-red-600 text-white p-4 rounded-2xl shadow-2xl flex justify-between items-center hidden cart-float">
+                <div><p id="float-cart-count" class="text-xs font-bold">১টি আইটেম</p><p id="float-cart-total" class="text-lg font-black">মোট: ৳০</p></div>
+                <button onclick="openCart()" class="bg-white text-red-600 px-6 py-2 rounded-xl font-black text-sm">চেকআউট</button>
+            </div>
+        </div>
+
+        <!-- Address Selector Modal -->
+        <div id="address-selector-modal" class="fixed inset-0 bg-black/60 z-[110] hidden flex items-end">
+            <div class="bg-white w-full rounded-t-[3rem] p-8 shadow-2xl max-h-[80vh] overflow-y-auto">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-xl font-black text-gray-800">ঠিকানা পরিবর্তন করুন</h3>
+                    <button onclick="closeAddressSelector()" class="bg-gray-100 p-2 rounded-full text-gray-400"><i class="fas fa-times"></i></button>
+                </div>
+                <div id="selector-address-list" class="space-y-3 mb-6"></div>
+                <button onclick="closeAddressSelector(); openAddressPicker();" class="w-full py-4 border-2 border-dashed border-red-600 text-red-600 rounded-2xl font-bold">+ নতুন ঠিকানা যোগ করুন</button>
+            </div>
+        </div>
+
+        <!-- Address Picker Map Modal -->
+        <div id="address-picker-modal" class="fixed inset-0 bg-white z-[120] hidden flex flex-col">
+            <div class="p-4 flex items-center justify-between border-b">
+                <button onclick="closeAddressPicker()" class="text-gray-600"><i class="fas fa-arrow-left"></i></button>
+                <h3 class="font-black">ঠিকানা সেট করুন</h3>
+                <div class="w-4"></div>
+            </div>
+            <div class="relative flex-1">
+                <div id="picker-map"></div>
+                <div class="absolute bottom-6 right-6 z-[1000]">
+                    <button onclick="useCurrentLocation()" class="bg-white w-12 h-12 rounded-full shadow-xl text-red-600 text-xl border flex items-center justify-center"><i class="fas fa-crosshairs"></i></button>
+                </div>
+                <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full z-[1000] pointer-events-none">
+                    <i class="fas fa-map-marker-alt text-red-600 text-4xl mb-2 drop-shadow-lg"></i>
+                </div>
+            </div>
+            <div class="p-6 bg-white rounded-t-[2.5rem] shadow-2xl -mt-8 z-10">
+                <p class="text-[10px] font-black text-gray-400 uppercase mb-2">পিনপয়েন্ট ঠিকানা</p>
+                <p id="picked-address-text" class="text-sm font-bold text-gray-700 mb-4 bg-gray-50 p-3 rounded-xl border border-dashed">ম্যাপে সিলেক্ট করুন...</p>
+                <input type="text" id="addr-label" placeholder="ঠিকানার নাম (যেমন: বাসা / অফিস)" class="w-full p-4 bg-gray-100 rounded-xl mb-3 outline-none font-bold text-sm">
+                <input type="text" id="addr-details" placeholder="ফ্ল্যাট/রোড নম্বর (ঐচ্ছিক)" class="w-full p-4 bg-gray-100 rounded-xl mb-4 outline-none font-bold text-sm">
+                <button onclick="saveAddressToFirebase()" class="w-full bg-red-600 text-white py-4 rounded-2xl font-black text-lg shadow-xl">ঠিকানা নিশ্চিত করুন</button>
+            </div>
+        </div>
+
+        <!-- Cart Modal -->
+        <div id="cart-modal" class="fixed inset-0 bg-black/60 z-[60] hidden flex items-end">
+            <div class="bg-white w-full rounded-t-[3rem] p-8 shadow-2xl overflow-y-auto max-h-[90vh]">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-2xl font-black text-gray-800">কার্ট</h3>
+                    <button onclick="openCart(false)" class="bg-gray-100 p-2 rounded-full text-gray-400"><i class="fas fa-times"></i></button>
+                </div>
+                <div id="cart-items-box" class="space-y-3 mb-6"></div>
+                <div class="mb-6">
+                    <p class="text-[10px] font-black text-gray-400 uppercase mb-3 text-center tracking-widest">রাইডারের জন্য টিপস</p>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="setTip(0)" id="tip-0" class="tip-btn border py-2 rounded-xl text-xs font-bold tip-btn-active">0</button>
+                        <button onclick="setTip(20)" id="tip-20" class="tip-btn border py-2 rounded-xl text-xs font-bold">৳২০</button>
+                        <button onclick="setTip(40)" id="tip-40" class="tip-btn border py-2 rounded-xl text-xs font-bold">৳৪০</button>
+                        <button onclick="setTip(60)" id="tip-60" class="tip-btn border py-2 rounded-xl text-xs font-bold">৳৬০</button>
+                        <button onclick="setTip(80)" id="tip-80" class="tip-btn border py-2 rounded-xl text-xs font-bold">৳৮০</button>
+                        <button onclick="setTip(100)" id="tip-100" class="tip-btn border py-2 rounded-xl text-xs font-bold">৳১০০</button>
+                    </div>
+                </div>
+                <div class="border-t border-dashed pt-4 space-y-2">
+                    <div class="flex justify-between font-bold text-gray-500 text-sm"><span>আইটেম:</span><span id="sub-total">৳ ০</span></div>
+                    <div class="flex justify-between font-bold text-red-500 text-sm"><span>ডেলিভারি:</span><span id="delivery-charge-display">৳ ০</span></div>
+                    <div class="flex justify-between mb-6 font-black text-2xl text-gray-800 pt-2 border-t mt-2"><span>সর্বমোট:</span><span id="cart-total-price">৳ ০</span></div>
+                    <button onclick="placeOrder()" class="w-full bg-red-600 text-white py-5 rounded-2xl font-black text-xl shadow-xl">অর্ডার কনফার্ম করুন</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tracking View -->
+        <div id="tracking-view" class="fixed inset-0 bg-white z-[95] hidden flex flex-col">
+            <div class="absolute top-4 left-4 z-[999]">
+                <button onclick="closeTracking()" class="bg-white text-gray-800 px-4 py-2 rounded-xl shadow-lg font-bold border text-sm"><i class="fas fa-arrow-left"></i> ফিরে যান</button>
+            </div>
+            <div id="tracking-map"></div>
+        </div>
+
+        <!-- Chat View -->
+        <div id="chat-view" class="fixed inset-0 bg-white z-[90] hidden flex flex-col">
+            <div class="p-4 flex items-center justify-between border-b bg-white">
+                <div class="flex items-center gap-4">
+                    <button onclick="closeChat()"><i class="fas fa-arrow-left text-xl text-red-600"></i></button>
+                    <div><h2 id="chat-rider-name" class="text-lg font-black">রাইডার চ্যাট</h2></div>
+                </div>
+            </div>
+            <div id="chat-messages" class="flex-1 overflow-y-auto p-4 flex flex-col gap-3 bg-gray-50"></div>
+            <div class="p-4 border-t bg-white flex gap-2 items-center">
+                <button onclick="startChatVoice()" id="chat-voice-btn" class="text-gray-400 w-10 h-10 flex items-center justify-center text-xl">
+                    <i class="fas fa-microphone"></i>
+                </button>
+                <input type="text" id="chat-input" placeholder="লিখুন..." class="flex-1 p-4 bg-gray-100 rounded-2xl outline-none font-bold">
+                <button onclick="sendChatMessage()" class="bg-red-600 text-white w-12 h-12 rounded-xl flex items-center justify-center">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Success Screen -->
+        <div id="order-success-screen" class="fixed inset-0 bg-white z-[200] hidden flex flex-col items-center justify-center p-8 text-center">
+            <div class="w-32 h-32 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-5xl mb-6"><i class="fas fa-check"></i></div>
+            <h2 class="text-3xl font-black mb-10">অর্ডার সফল হয়েছে!</h2>
+            <button onclick="closeSuccessAndGoToOrders()" class="w-full max-w-xs bg-red-600 text-white py-5 rounded-[2rem] font-black text-xl">অর্ডার দেখুন</button>
+        </div>
+
+        <nav class="fixed bottom-0 left-0 right-0 bg-white border-t flex justify-around py-3 shadow-2xl z-50">
+            <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center nav-active px-6"><i class="fas fa-home text-xl"></i><span class="text-[10px] font-bold">Home</span></button>
+            <button onclick="switchTab('orders')" id="nav-orders" class="flex flex-col items-center text-gray-300 px-6"><i class="fas fa-receipt text-xl"></i><span class="text-[10px] font-bold">Order</span></button>
+            <button onclick="switchTab('profile')" id="nav-profile" class="flex flex-col items-center text-gray-300 px-6"><i class="fas fa-user-circle text-xl"></i><span class="text-[10px] font-bold">Profile</span></button>
+        </nav>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyD_TytbX1kd4SKQ5uHZfd5XVGwdw0gzUOE",
+            authDomain: "feeling-hungry-102a9.firebaseapp.com",
+            databaseURL: "https://feeling-hungry-102a9-default-rtdb.firebaseio.com",
+            projectId: "feeling-hungry-102a9",
+            storageBucket: "feeling-hungry-102a9.firebasestorage.app",
+            messagingSenderId: "736201265500",
+            appId: "1:736201265500:web:7b7064b314247c02ad7199"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let currentUser = null, cart = [], selectedTip = 0, activeChatOrderId = null;
+        let allRestaurantsData = {}, currentResName = "", activeDeliveryCharge = 0, currentCategory = "সব";
+        let map, pickerMap, riderMarker, activeTrackingOrderId = null;
+        let lastOrderStates = {};
+        let isInitialOrderLoad = true;
+        let selectedLat = null, selectedLng = null;
+        let lastChatIds = {}; 
+        let monitoredChatIds = new Set();
+        let isAudioUnlocked = false;
+        let welcomeSpoken = false; 
+
+        function speakWelcome() {
+            if (welcomeSpoken) return;
+            const msg = new SpeechSynthesisUtterance("Assalamualaikum sir, welcome to my app. This app is made by Rider.");
+            msg.lang = 'en-US';
+            msg.rate = 0.9;
+            window.speechSynthesis.speak(msg);
+            welcomeSpoken = true;
+        }
+
+        function unlockAudio() {
+            if (isAudioUnlocked) return;
+            const s1 = document.getElementById('notif-sound');
+            const s2 = document.getElementById('chat-notif-sound');
+            s1.play().then(() => { s1.pause(); s1.currentTime = 0; }).catch(() => {});
+            s2.play().then(() => { s2.pause(); s2.currentTime = 0; }).catch(() => {});
+            if(currentUser) speakWelcome();
+            isAudioUnlocked = true;
+        }
+
+        function playNotifSound() { 
+            const s = document.getElementById('notif-sound'); 
+            s.currentTime = 0; s.volume = 1.0;
+            s.play().catch(e => console.log("Sound error:", e)); 
+        }
+        
+        function playChatSound() { 
+            const s = document.getElementById('chat-notif-sound'); 
+            s.currentTime = 0; s.volume = 1.0;
+            s.play().catch(e => console.log("Chat sound error:", e)); 
+        }
+
+        // Voice to Text for Chat
+        function startChatVoice() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                alert("আপনার ব্রাউজার ভয়েস টাইপিং সাপোর্ট করে না।");
+                return;
+            }
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'bn-BD'; // Supports Bengali. Also detects English in many browsers.
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            const btn = document.getElementById('chat-voice-btn');
+            
+            recognition.onstart = () => {
+                btn.classList.add('chat-voice-active');
+            };
+
+            recognition.onend = () => {
+                btn.classList.remove('chat-voice-active');
+            };
+
+            recognition.onresult = (event) => {
+                const speechToText = event.results[0][0].transcript;
+                const input = document.getElementById('chat-input');
+                input.value += (input.value ? ' ' : '') + speechToText;
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech Recognition Error:", event.error);
+                btn.classList.remove('chat-voice-active');
+            };
+
+            recognition.start();
+        }
+
+        function toggleAuth(l) { 
+            document.getElementById('login-form').classList.toggle('hidden', !l); 
+            document.getElementById('signup-form').classList.toggle('hidden', l); 
+        }
+        
+        function loginUser(pInput = null) {
+            const p = pInput || document.getElementById('login-phone').value;
+            if(!p) return;
+            db.ref('customers/' + p).on('value', snap => {
+                if(snap.exists()) {
+                    currentUser = snap.val();
+                    localStorage.setItem('khide_user_phone', p);
+                    document.getElementById('auth-screen').classList.add('hidden');
+                    document.getElementById('app-content').classList.remove('hidden');
+                    renderSavedAddresses();
+                    updateHeaderAddress();
+                    setTimeout(speakWelcome, 1000);
+                } else if(!pInput) alert("অ্যাকাউন্ট পাওয়া যায়নি!");
+            });
+            setupApp();
+        }
+
+        function registerUser() {
+            const n = document.getElementById('reg-name').value, p = document.getElementById('reg-phone').value;
+            if(!n || !p) return alert("সব ঘর পূরণ করুন");
+            db.ref('customers/' + p).set({ name:n, phone:p, activeAddress: "ঠিকানা সেট করা নেই", addresses: {} }).then(() => loginUser(p));
+        }
+
+        function setupApp() {
+            db.ref('appSettings').on('value', snap => {
+                const s = snap.val() || { isOpen: true };
+                const banner = document.getElementById('time-status-banner');
+                banner.innerText = s.isOpen ? "● ডেলিভারি খোলা আছে" : "● এখন ডেলিভারি বন্ধ";
+                banner.className = `mb-4 text-center p-2 rounded-xl font-bold text-[10px] uppercase ${s.isOpen ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}`;
+            });
+            loadRestaurants();
+            monitorOrders();
+        }
+
+        function updateHeaderAddress() {
+            if(!currentUser) return;
+            document.getElementById('user-address-header').innerText = currentUser.activeAddress;
+            document.getElementById('prof-name').innerText = currentUser.name;
+            document.getElementById('prof-phone').innerText = currentUser.phone;
+        }
+
+        function openAddressPicker() {
+            document.getElementById('address-picker-modal').classList.remove('hidden');
+            if (!pickerMap) {
+                pickerMap = L.map('picker-map', { zoomControl: false }).setView([23.8103, 90.4125], 13);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(pickerMap);
+                pickerMap.on('moveend', function() {
+                    const center = pickerMap.getCenter();
+                    selectedLat = center.lat; selectedLng = center.lng;
+                    getAddressFromCoords(center.lat, center.lng);
+                });
+            }
+            setTimeout(() => pickerMap.invalidateSize(), 300);
+            useCurrentLocation();
+        }
+
+        function useCurrentLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(pos => {
+                    const lat = pos.coords.latitude; const lng = pos.coords.longitude;
+                    pickerMap.setView([lat, lng], 17);
+                }, () => alert("লোকেশন পাওয়া যাচ্ছে না।"));
+            }
+        }
+
+        async function getAddressFromCoords(lat, lng) {
+            try {
+                const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=bn`);
+                const data = await res.json();
+                document.getElementById('picked-address-text').innerText = data.display_name;
+            } catch (e) { document.getElementById('picked-address-text').innerText = "লোকেশন লোড হচ্ছে..."; }
+        }
+
+        function saveAddressToFirebase() {
+            const label = document.getElementById('addr-label').value.trim();
+            const details = document.getElementById('addr-details').value.trim();
+            const fullText = document.getElementById('picked-address-text').innerText;
+            if(!label) return alert("ঠিকানার নাম দিন");
+            const finalAddress = `${label}: ${details ? details + ', ' : ''}${fullText}`;
+            const addrObj = { id: Date.now(), label: label, fullAddress: finalAddress, lat: selectedLat, lng: selectedLng };
+            db.ref(`customers/${currentUser.phone}/addresses/${addrObj.id}`).set(addrObj);
+            db.ref(`customers/${currentUser.phone}/activeAddress`).set(finalAddress);
+            closeAddressPicker();
+        }
+
+        function renderSavedAddresses() {
+            const list = document.getElementById('address-list');
+            const selectorList = document.getElementById('selector-address-list');
+            let html = ""; let selectorHtml = "";
+            if (currentUser.addresses) {
+                Object.values(currentUser.addresses).forEach(addr => {
+                    const isActive = currentUser.activeAddress === addr.fullAddress;
+                    const card = `<div onclick="setActiveAddress('${addr.fullAddress}')" class="p-4 rounded-2xl border ${isActive ? 'addr-active' : 'bg-white'} text-left transition-all">
+                        <p class="font-black text-xs text-red-600 uppercase">${addr.label}</p>
+                        <p class="text-[11px] font-bold text-gray-500 truncate">${addr.fullAddress}</p>
+                    </div>`;
+                    html += card; selectorHtml += card;
+                });
+            }
+            list.innerHTML = html || "<p class='text-xs text-gray-400 italic'>কোন ঠিকানা নেই</p>";
+            selectorList.innerHTML = selectorHtml || "<p class='text-xs text-gray-400 italic'>কোন ঠিকানা নেই</p>";
+        }
+
+        function setActiveAddress(addrText) { db.ref(`customers/${currentUser.phone}/activeAddress`).set(addrText); closeAddressSelector(); }
+        function openAddressSelector() { document.getElementById('address-selector-modal').classList.remove('hidden'); }
+        function closeAddressSelector() { document.getElementById('address-selector-modal').classList.add('hidden'); }
+        function closeAddressPicker() { document.getElementById('address-picker-modal').classList.add('hidden'); }
+
+        function monitorOrders() {
+            db.ref('orders').on('value', snap => {
+                snap.forEach(c => {
+                    const o = c.val();
+                    if(o.customerPhone === currentUser.phone) {
+                        if(!isInitialOrderLoad && lastOrderStates[c.key] && lastOrderStates[c.key] !== o.status) {
+                            playNotifSound();
+                        }
+                        lastOrderStates[c.key] = o.status;
+                        if (!monitoredChatIds.has(c.key)) {
+                            monitorChatForSound(c.key); monitoredChatIds.add(c.key);
+                        }
+                    }
+                });
+                isInitialOrderLoad = false;
+            });
+        }
+
+        function monitorChatForSound(orderId) {
+            let initialChat = true;
+            db.ref(`chats/${orderId}`).limitToLast(1).on('value', snap => {
+                snap.forEach(m => {
+                    const msg = m.val();
+                    if (msg.sender === 'rider' && !initialChat && lastChatIds[orderId] !== m.key) {
+                        playChatSound();
+                    }
+                    lastChatIds[orderId] = m.key;
+                });
+                initialChat = false;
+            });
+        }
+
+        function loadRestaurants() {
+            db.ref('restaurants').on('value', snap => {
+                allRestaurantsData = snap.val() || {};
+                renderRestaurants(allRestaurantsData);
+            });
+        }
+        
+        function renderRestaurants(data) {
+            const list = document.getElementById('restaurant-list');
+            let html = "";
+            Object.values(data).forEach(res => {
+                html += `<div onclick="openMenu('${res.idNo}', '${res.name}')" class="bg-white p-4 rounded-3xl border border-gray-100 flex items-center gap-4 shadow-sm active:scale-95 transition-all">
+                    <div class="w-16 h-16 bg-red-100 rounded-2xl flex items-center justify-center text-red-600 font-black text-xl">${res.name[0]}</div>
+                    <div class="flex-1">
+                        <h4 class="font-black text-gray-800 text-lg">${res.name}</h4>
+                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">ID: ${res.idNo}</p>
+                    </div>
+                </div>`;
+            });
+            list.innerHTML = html;
+        }
+
+        function filterCategory(cat) {
+            currentCategory = cat;
+            document.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('cat-active', b.innerText === cat));
+            debouncedFilter();
+        }
+
+        function debouncedFilter() {
+            const s = document.getElementById('search-input').value.toLowerCase();
+            const filtered = {};
+            Object.keys(allRestaurantsData).forEach(k => {
+                const r = allRestaurantsData[k];
+                if(r.name.toLowerCase().includes(s) && (currentCategory === "সব" || r.category === currentCategory)) filtered[k] = r;
+            });
+            renderRestaurants(filtered);
+        }
+
+        function openMenu(resIdNo, resName) {
+            currentResName = resName;
+            const resData = Object.values(allRestaurantsData).find(r => r.idNo === resIdNo);
+            activeDeliveryCharge = resData?.deliveryFee || 0;
+            document.getElementById('menu-view').classList.remove('hidden');
+            document.getElementById('menu-res-name').innerText = resName;
+            db.ref('menus/' + resIdNo).once('value').then(snap => {
+                const list = document.getElementById('menu-items-list'); let html = "";
+                snap.forEach(child => {
+                    const item = child.val();
+                    html += `<div class="bg-white p-3 rounded-3xl border border-gray-100 flex items-center gap-4 shadow-sm">
+                        <img src="${item.image}" class="w-20 h-20 rounded-2xl object-cover">
+                        <div class="flex-1"><h4 class="font-black text-gray-800">${item.name}</h4><span class="text-red-600 font-black text-lg">৳${item.price}</span></div>
+                        <button onclick="addToCart('${child.key}', '${item.name}', ${item.price})" class="bg-red-600 text-white px-5 py-2 rounded-xl font-black">+ যোগ</button>
+                    </div>`;
+                });
+                list.innerHTML = html;
+            });
+        }
+
+        function switchTab(t) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active-tab'));
+            document.getElementById('tab-' + t).classList.add('active-tab');
+            document.querySelectorAll('nav button').forEach(b => b.classList.replace('nav-active', 'text-gray-300'));
+            document.getElementById('nav-' + t).classList.replace('text-gray-300', 'nav-active');
+            if(t === 'orders') loadMyOrders();
+        }
+
+        function loadMyOrders() {
+            db.ref('orders').on('value', snap => {
+                const container = document.getElementById('my-orders-list');
+                let data = []; snap.forEach(c => { if(c.val().customerPhone === currentUser.phone) data.push({id: c.key, ...c.val()}); });
+                container.innerHTML = data.reverse().map(o => `
+                <div class="bg-white p-6 rounded-[2.5rem] border shadow-sm">
+                    <div class="flex justify-between items-center mb-1"><span class="text-[10px] font-black bg-gray-100 px-3 py-1 rounded-full">#${o.id.slice(-5)}</span><span class="text-[10px] font-black text-red-600 uppercase italic">${o.status}</span></div>
+                    <h4 class="font-black text-gray-800 text-lg">${o.restaurantName}</h4>
+                    <div class="flex justify-between items-center mt-4 pt-4 border-t"><span class="font-black text-xl text-gray-800">৳${o.total}</span>
+                        <div class="flex gap-2">
+                            ${(o.status === 'ACCEPTED' || o.status === 'PICKED_UP' || o.status === 'ARRIVED' || o.status === 'ON_THE_WAY') ? `<button onclick="openTracking('${o.id}')" class="bg-blue-50 text-blue-600 px-4 py-2 rounded-2xl text-xs font-black flex items-center gap-1"><i class="fas fa-location-dot"></i> Track</button>` : ''}
+                            ${o.status !== 'DELIVERED' ? `<button onclick="openChat('${o.id}')" class="bg-red-50 text-red-600 px-4 py-2 rounded-2xl text-xs font-black">Chat</button>` : ''}
+                        </div>
+                    </div>
+                </div>`).join('');
+            });
+        }
+
+        function openTracking(id) {
+            activeTrackingOrderId = id; 
+            document.getElementById('tracking-view').classList.remove('hidden');
+            if (map) { map.remove(); map = null; }
+            map = L.map('tracking-map', { zoomControl: false }).setView([23.8103, 90.4125], 16);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+            const riderIcon = L.divIcon({ 
+                html: '<div class="bg-red-600 text-white w-10 h-10 rounded-full flex items-center justify-center border-4 border-white shadow-2xl animate-bounce"><i class="fas fa-motorcycle"></i></div>', 
+                className: '', iconSize: [40, 40], iconAnchor: [20, 20] 
+            });
+            riderMarker = L.marker([23.8103, 90.4125], { icon: riderIcon }).addTo(map);
+
+            db.ref(`orders/${id}`).on('value', snap => {
+                const order = snap.val();
+                if(order && order.riderPhone) {
+                    db.ref(`riders/${order.riderPhone}/location`).on('value', locSnap => {
+                        const loc = locSnap.val();
+                        if(loc && loc.lat && loc.lng) {
+                            const newPos = [loc.lat, loc.lng];
+                            riderMarker.setLatLng(newPos); map.panTo(newPos);
+                        }
+                    });
+                }
+            });
+            setTimeout(() => { map.invalidateSize(); }, 500);
+        }
+
+        function closeTracking() {
+            if(activeTrackingOrderId) {
+                db.ref(`orders/${activeTrackingOrderId}`).off();
+                db.ref(`orders/${activeTrackingOrderId}`).once('value', s => {
+                    const o = s.val(); if(o && o.riderPhone) db.ref(`riders/${o.riderPhone}/location`).off();
+                });
+            }
+            document.getElementById('tracking-view').classList.add('hidden');
+        }
+
+        function addToCart(id, name, price) { cart.push({id, name, price}); updateFloatingCart(); updateCartBadge(); }
+        function updateFloatingCart() {
+            const bar = document.getElementById('floating-cart');
+            if(cart.length > 0) {
+                bar.classList.remove('hidden');
+                document.getElementById('float-cart-count').innerText = cart.length + "টি আইটেম";
+                document.getElementById('float-cart-total').innerText = "৳" + (cart.reduce((a, b) => a + b.price, 0) + activeDeliveryCharge);
+            } else bar.classList.add('hidden');
+        }
+        function updateCartBadge() { const b = document.getElementById('cart-badge'); b.innerText = cart.length; b.classList.toggle('hidden', cart.length === 0); }
+        
+        function openCart(s = true) {
+            if(s && cart.length === 0) return;
+            document.getElementById('cart-modal').classList.toggle('hidden', !s);
+            if(!s) return;
+            let sub = cart.reduce((a, b) => a + b.price, 0);
+            document.getElementById('sub-total').innerText = "৳ " + sub;
+            document.getElementById('delivery-charge-display').innerText = "৳ " + activeDeliveryCharge;
+            document.getElementById('cart-total-price').innerText = "৳ " + (sub + activeDeliveryCharge + selectedTip);
+            document.getElementById('cart-items-box').innerHTML = cart.map((item, i) => `<div class="flex justify-between p-3 bg-gray-50 rounded-xl font-bold text-sm"><span>${item.name}</span><button onclick="removeFromCart(${i})" class="text-red-400"><i class="fas fa-trash-alt"></i></button></div>`).join('');
+        }
+
+        function removeFromCart(i) { cart.splice(i, 1); if(cart.length === 0) openCart(false); else openCart(true); updateFloatingCart(); updateCartBadge(); }
+        function setTip(a) { selectedTip = a; document.querySelectorAll('.tip-btn').forEach(b => b.classList.toggle('tip-btn-active', b.id === 'tip-'+a)); openCart(true); }
+        
+        function placeOrder() {
+            if(!currentUser.activeAddress || currentUser.activeAddress === "ঠিকানা সেট করা নেই") return alert("ঠিকানা সিলেক্ট করুন");
+            const sub = cart.reduce((a, b) => a + b.price, 0);
+            const orderData = { customerPhone: currentUser.phone, customerName: currentUser.name, address: currentUser.activeAddress, restaurantName: currentResName, items: cart, deliveryCharge: activeDeliveryCharge, tip: selectedTip, total: sub + activeDeliveryCharge + selectedTip, status: "PENDING", timestamp: firebase.database.ServerValue.TIMESTAMP };
+            db.ref('orders').push(orderData).then(() => { cart = []; selectedTip = 0; updateFloatingCart(); updateCartBadge(); openCart(false); document.getElementById('order-success-screen').classList.remove('hidden'); });
+        }
+
+        function openChat(id) {
+            activeChatOrderId = id; document.getElementById('chat-view').classList.remove('hidden');
+            db.ref(`chats/${id}`).on('value', s => {
+                const box = document.getElementById('chat-messages'); let html = "";
+                s.forEach(m => { const msg = m.val(); html += `<div class="flex flex-col ${msg.sender === 'customer' ? 'items-end' : 'items-start'}"><div class="msg-box ${msg.sender === 'customer' ? 'msg-customer' : 'msg-rider'}">${msg.text}</div></div>`; });
+                box.innerHTML = html; box.scrollTop = box.scrollHeight;
+            });
+        }
+        function sendChatMessage() {
+            const inp = document.getElementById('chat-input'); if(!inp.value.trim()) return;
+            db.ref(`chats/${activeChatOrderId}`).push({ sender: 'customer', text: inp.value.trim() }); inp.value = "";
+        }
+        function closeChat() { db.ref(`chats/${activeChatOrderId}`).off(); document.getElementById('chat-view').classList.add('hidden'); }
+        function refreshApp() { location.reload(); }
+        function closeMenu() { document.getElementById('menu-view').classList.add('hidden'); }
+        function closeSuccessAndGoToOrders() { document.getElementById('order-success-screen').classList.add('hidden'); switchTab('orders'); }
+        function logout() { localStorage.clear(); location.reload(); }
+
+        const savedPhone = localStorage.getItem('khide_user_phone');
+        if(savedPhone) loginUser(savedPhone);
+    </script>
+</body>
+</html>
